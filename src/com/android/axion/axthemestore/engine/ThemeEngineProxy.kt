@@ -18,7 +18,6 @@ package com.android.axion.axthemestore.engine
 
 import android.content.Context
 import android.content.om.OverlayManager
-import android.content.res.ThemeEngine
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.UserHandle
@@ -380,7 +379,15 @@ class ThemeEngineProxy(private val context: Context) {
 
     fun getAvailableOverlays(category: String): List<String> {
         return try {
-            ThemeEngine.getInstance(context)?.getAvailableOverlays(category) ?: emptyList()
+            val om = context.getSystemService(OverlayManager::class.java) ?: return emptyList()
+            val overlayCategory = normalizeOverlayCategory(category)
+            val targets = listOf("android", "com.android.systemui", "com.android.settings")
+            targets.flatMap { target ->
+                om.getOverlayInfosForTarget(target, UserHandle.SYSTEM)
+            }
+                .filter { it.category == overlayCategory || it.category == category }
+                .map { it.packageName }
+                .distinct()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to get available overlays", e)
             emptyList()
@@ -388,11 +395,7 @@ class ThemeEngineProxy(private val context: Context) {
     }
 
     fun notifyThemeChanged() {
-        try {
-            ThemeEngine.getInstance(context)?.notifyThemeChanged(null)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to notify theme changed", e)
-        }
+        // Handled via OverlayManager & Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES
     }
 }
 
