@@ -18,6 +18,7 @@ package com.android.axion.axthemestore.download
 
 import android.content.Context
 import android.util.Log
+import com.android.axion.axthemestore.data.repository.ThemeRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -60,18 +61,21 @@ class ThemeDownloadManager(private val context: Context) {
                 outputFile.delete()
             }
             
-            val url = URL(downloadUrl)
+            val resolvedUrl = ThemeRepository.normalizeRepoUrl(downloadUrl)
+            Log.d(TAG, "Downloading $themeId from $resolvedUrl")
+            val url = URL(resolvedUrl)
             val connection = url.openConnection() as HttpURLConnection
             connection.apply {
                 requestMethod = "GET"
                 connectTimeout = 30000
                 readTimeout = 30000
                 instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "AxThemeStore/1.0")
             }
-            
+
             val responseCode = connection.responseCode
             if (responseCode != HttpURLConnection.HTTP_OK) {
-                throw Exception("HTTP error: $responseCode")
+                throw Exception("HTTP error $responseCode for $resolvedUrl")
             }
             
             val totalBytes = connection.contentLengthLong

@@ -67,6 +67,7 @@ class ThemeInstaller(private val context: Context) {
                 when (status) {
                     PackageInstaller.STATUS_SUCCESS -> {
                         trySend(InstallResult.Success)
+                        close()
                     }
                     PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                         val confirmIntent = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
@@ -77,10 +78,9 @@ class ThemeInstaller(private val context: Context) {
                     }
                     else -> {
                         trySend(InstallResult.Failure(status, message))
+                        close()
                     }
                 }
-                
-                close()
             }
         }
         
@@ -135,12 +135,20 @@ class ThemeInstaller(private val context: Context) {
                 when (status) {
                     PackageInstaller.STATUS_SUCCESS -> {
                         trySend(InstallResult.Success)
+                        close()
+                    }
+                    PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                        val confirmIntent = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                        confirmIntent?.let {
+                            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(it)
+                        }
                     }
                     else -> {
                         trySend(InstallResult.Failure(status, message))
+                        close()
                     }
                 }
-                close()
             }
         }
         

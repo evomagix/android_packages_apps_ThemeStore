@@ -37,10 +37,20 @@ class ThemeRepository(private val context: Context) {
 
     companion object {
         private const val TAG = "ThemeRepository"
-        private const val THEMES_JSON_URL =
-            "https://raw.githubusercontent.com/Aurora-AOSP/vendor_themes/cnb/themes_v2.json"
+        private const val THEMES_REPO_BASE =
+            "https://raw.githubusercontent.com/Aurora-AOSP/vendor_themes/cnb"
+        private const val LEGACY_EVOX_REPO_BASE =
+            "https://raw.githubusercontent.com/Evolution-X/vendor_themes/cnb"
+        private const val THEMES_JSON_URL = "$THEMES_REPO_BASE/themes_v2.json"
         private const val CACHE_DURATION_MS = 0L
         private const val CACHE_FILE_NAME = "themes_cache.json"
+
+        fun normalizeRepoUrl(url: String): String {
+            if (url.startsWith(LEGACY_EVOX_REPO_BASE)) {
+                return THEMES_REPO_BASE + url.removePrefix(LEGACY_EVOX_REPO_BASE)
+            }
+            return url
+        }
 
         private val THEMEPICKER_CATEGORIES = setOf(
             "android.theme.customization.font",
@@ -198,7 +208,7 @@ class ThemeRepository(private val context: Context) {
                     packageName = obj.optString("packageName"),
                     targetPackage = obj.optString("targetPackage"),
                     targets = targets,
-                    downloadUrl = obj.optString("downloadUrl"),
+                    downloadUrl = normalizeRepoUrl(obj.optString("downloadUrl")),
                     fileSize = obj.optLong("fileSize", 0),
                     enabled = obj.optBoolean("enabled", true)
                 ))
@@ -217,7 +227,7 @@ class ThemeRepository(private val context: Context) {
         val prevArr = json.optJSONArray("previewImages")
         if (prevArr != null) {
             for (i in 0 until prevArr.length()) {
-                previews.add(prevArr.getString(i))
+                previews.add(normalizeRepoUrl(prevArr.getString(i)))
             }
         }
 
