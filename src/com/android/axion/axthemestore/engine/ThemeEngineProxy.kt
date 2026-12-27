@@ -39,12 +39,18 @@ class ThemeEngineProxy(private val context: Context) {
         private const val OVERLAY_CATEGORY_PREFIX = "android.theme.customization."
 
         private val CATEGORY_ALIASES = mapOf(
+            "signal" to "android.theme.customization.signal_icon",
+            "wifi" to "android.theme.customization.wifi_icon",
+            "android" to "android.theme.customization.icon_pack.android",
+            "systemui" to "android.theme.customization.icon_pack.systemui",
             "back_gesture" to "android.theme.customization.back_gesture",
             "charging_animation" to "android.theme.customization.charging_animation",
             "battery_style" to "android.theme.customization.battery_style",
         )
 
         private val SYNCED_OVERLAY_CATEGORIES = setOf(
+            "android.theme.customization.signal_icon",
+            "android.theme.customization.wifi_icon",
             "android.theme.customization.icon_pack.android",
             "android.theme.customization.icon_pack.systemui",
             "android.theme.customization.back_gesture",
