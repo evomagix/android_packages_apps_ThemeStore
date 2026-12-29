@@ -73,6 +73,7 @@ import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
 
 private const val CATEGORY_SIGNAL = "android.theme.customization.signal_icon"
 private const val CATEGORY_WIFI = "android.theme.customization.wifi_icon"
+private const val CATEGORY_BATTERY = "android.theme.customization.battery_style"
 
 data class OverlayPackItem(
     val packageName: String,
@@ -88,14 +89,15 @@ fun SystemThemePackagesScreen(
     onCreateTheme: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val isEs = remember { java.util.Locale.getDefault().language.equals("es", ignoreCase = true) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf(
-        stringResource(R.string.system_icons_title),
-        stringResource(R.string.system_themes_title)
-    )
+    val tabs = remember(isEs) {
+        if (isEs) listOf("Señal", "Wi-Fi", "Batería") else listOf("Signal", "Wi-Fi", "Battery")
+    }
 
     var signalPacks by remember { mutableStateOf<List<OverlayPackItem>>(emptyList()) }
     var wifiPacks by remember { mutableStateOf<List<OverlayPackItem>>(emptyList()) }
+    var batteryPacks by remember { mutableStateOf<List<OverlayPackItem>>(emptyList()) }
 
     val previewMap = remember {
         val map = mutableMapOf<String, String>()
@@ -109,38 +111,41 @@ fun SystemThemePackagesScreen(
         map
     }
 
-    fun refreshPacks() {
+    fun resolvePreviewPrefix(pkg: String, category: String): String {
+        previewMap[pkg]?.let { return it }
+        if (category == CATEGORY_SIGNAL && pkg.startsWith("org.custom.overlay.signal.")) {
+            val shortName = pkg.removePrefix("org.custom.overlay.signal.").removeSuffix(".systemui")
+            return "preview_${shortName}signal"
+        }
+        if (category == CATEGORY_WIFI && pkg.startsWith("org.custom.overlay.wifi.")) {
+            val shortName = pkg.removePrefix("org.custom.overlay.wifi.").removeSuffix(".systemui")
+            return "preview_${shortName}wifi"
+        }
+        return ""
+    }
+
+    fun loadCategoryPacks(category: String): List<OverlayPackItem> {
         val proxy = viewModel.getThemeEngineProxy()
         val pm = context.packageManager
-
-        val activeSignal = proxy.getCategoryTheme(CATEGORY_SIGNAL)
-        val activeWifi = proxy.getCategoryTheme(CATEGORY_WIFI)
-
-        signalPacks = proxy.getAvailableOverlays(CATEGORY_SIGNAL).mapNotNull { pkg ->
+        val activePkg = proxy.getCategoryTheme(category)
+        return proxy.getAvailableOverlays(category).mapNotNull { pkg ->
             try {
                 val ai = pm.getApplicationInfo(pkg, 0)
                 OverlayPackItem(
                     packageName = pkg,
                     label = ai.loadLabel(pm).toString(),
-                    isActive = pkg == activeSignal,
+                    isActive = pkg == activePkg,
                     icon = try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null },
-                    previewResPrefix = previewMap[pkg] ?: ""
+                    previewResPrefix = resolvePreviewPrefix(pkg, category)
                 )
             } catch (_: Exception) { null }
-        }
+        }.sortedBy { it.label.lowercase() }
+    }
 
-        wifiPacks = proxy.getAvailableOverlays(CATEGORY_WIFI).mapNotNull { pkg ->
-            try {
-                val ai = pm.getApplicationInfo(pkg, 0)
-                OverlayPackItem(
-                    packageName = pkg,
-                    label = ai.loadLabel(pm).toString(),
-                    isActive = pkg == activeWifi,
-                    icon = try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null },
-                    previewResPrefix = previewMap[pkg] ?: ""
-                )
-            } catch (_: Exception) { null }
-        }
+    fun refreshPacks() {
+        signalPacks = loadCategoryPacks(CATEGORY_SIGNAL)
+        wifiPacks = loadCategoryPacks(CATEGORY_WIFI)
+        batteryPacks = loadCategoryPacks(CATEGORY_BATTERY)
     }
 
     LaunchedEffect(Unit) { refreshPacks() }
@@ -177,8 +182,16 @@ fun SystemThemePackagesScreen(
                 }
             }
 
-            val packs = if (selectedTab == 0) signalPacks else wifiPacks
-            val category = if (selectedTab == 0) CATEGORY_SIGNAL else CATEGORY_WIFI
+            val packs = when (selectedTab) {
+                0 -> signalPacks
+                1 -> wifiPacks
+                else -> batteryPacks
+            }
+            val category = when (selectedTab) {
+                0 -> CATEGORY_SIGNAL
+                1 -> CATEGORY_WIFI
+                else -> CATEGORY_BATTERY
+            }
 
             if (packs.isEmpty()) {
                 EmptyState()
@@ -193,12 +206,6 @@ fun SystemThemePackagesScreen(
                             onApply = {
                                 val proxy = viewModel.getThemeEngineProxy()
                                 proxy.setCategoryTheme(category, item.packageName)
-                                proxy.setIconThemeWithTargets(
-                                    item.packageName,
-                                    proxy.getIconThemeTargets() + listOf(
-                                        if (selectedTab == 0) "signal" else "wifi"
-                                    )
-                                )
                                 proxy.notifyThemeChanged()
                                 refreshPacks()
                             },

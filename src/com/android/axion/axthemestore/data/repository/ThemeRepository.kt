@@ -305,6 +305,7 @@ class ThemeRepository(private val context: Context) {
         try {
             val pm = context.packageManager
             val installedPackages = pm.getInstalledPackages(PackageManager.GET_META_DATA)
+            val installedPackageNames = installedPackages.map { it.packageName }.toSet()
             
             for (packageInfo in installedPackages) {
                 val packageName = packageInfo.packageName
@@ -318,6 +319,11 @@ class ThemeRepository(private val context: Context) {
                         overlayCategory != null &&
                         overlayCategory.startsWith("android.theme.customization.") &&
                         overlayCategory !in THEMEPICKER_CATEGORIES
+                // Skip companion .systemui overlays when their base android overlay is installed
+                if (isRroTheme && packageName.endsWith(".systemui") &&
+                        packageName.removeSuffix(".systemui") in installedPackageNames) {
+                    continue
+                }
                 val isAxionTheme = isThemePackage(packageInfo.applicationInfo?.metaData)
 
                 if (isRroTheme || isAxionTheme) {
@@ -421,7 +427,11 @@ class ThemeRepository(private val context: Context) {
         
         val intentActions = listOf(
             "org.adw.launcher.THEMES",
-            "com.teslacoilsw.launcher.THEME"
+            "com.novalauncher.THEME",
+            "com.teslacoilsw.launcher.THEME",
+            "com.gau.go.launcherex.theme",
+            "com.anddoes.launcher.THEME",
+            "ginlemon.smartlauncher.THEMES"
         )
         
         val seenPackages = mutableSetOf<String>()

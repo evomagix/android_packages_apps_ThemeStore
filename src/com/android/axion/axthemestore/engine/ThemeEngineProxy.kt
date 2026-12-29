@@ -223,14 +223,19 @@ class ThemeEngineProxy(private val context: Context) {
 
     fun setCategoryTheme(category: String, packageName: String): Boolean {
         val overlayCategory = normalizeOverlayCategory(category)
+        val canonicalPkg = canonicalOverlayPackage(packageName, overlayCategory)
         val config = getThemeConfig()
-        val oldPackage = config.categoryThemes[overlayCategory]
-        val updated = buildUpdatedCategoryConfig(config, config.categoryThemes + (overlayCategory to packageName))
+        val oldPackage = getCategoryTheme(overlayCategory) ?: config.categoryThemes[overlayCategory]
+        val updated = buildUpdatedCategoryConfig(config, config.categoryThemes + (overlayCategory to canonicalPkg))
         val saved = saveThemeConfig(updated)
         if (saved) {
             syncOverlayPackagesSettings(updated.categoryThemes)
             workerHandler.post {
-                applyOverlays(packageName, setOfNotNull(oldPackage?.takeIf { it != packageName }))
+                applyOverlays(
+                    packageName = canonicalPkg,
+                    oldPackages = setOfNotNull(oldPackage?.takeIf { it != canonicalPkg }),
+                    categories = setOf(overlayCategory)
+                )
             }
         }
         return saved
@@ -239,13 +244,17 @@ class ThemeEngineProxy(private val context: Context) {
     fun clearCategoryTheme(category: String): Boolean {
         val overlayCategory = normalizeOverlayCategory(category)
         val config = getThemeConfig()
-        val oldPackage = config.categoryThemes[overlayCategory]
+        val oldPackage = getCategoryTheme(overlayCategory) ?: config.categoryThemes[overlayCategory]
         val updated = buildUpdatedCategoryConfig(config, config.categoryThemes - overlayCategory)
         val saved = saveThemeConfig(updated)
         if (saved) {
             syncOverlayPackagesSettings(updated.categoryThemes)
             workerHandler.post {
-                applyOverlays(null, setOfNotNull(oldPackage))
+                applyOverlays(
+                    packageName = null,
+                    oldPackages = setOfNotNull(oldPackage),
+                    categories = setOf(overlayCategory)
+                )
             }
         }
         return saved
@@ -256,38 +265,62 @@ class ThemeEngineProxy(private val context: Context) {
         val config = getThemeConfig()
         val newCategoryThemes = config.categoryThemes.toMutableMap().apply {
             entries.removeAll { it.value == packageName && it.key !in overlayCategories }
-            overlayCategories.forEach { put(it, packageName) }
+            overlayCategories.forEach { put(it, canonicalOverlayPackage(packageName, it)) }
         }
         val oldPackages = overlayCategories
-            .mapNotNull { config.categoryThemes[it] }
+            .mapNotNull { getCategoryTheme(it) ?: config.categoryThemes[it] }
             .filter { it != packageName }
             .toSet()
         val updated = buildUpdatedCategoryConfig(config, newCategoryThemes)
         val saved = saveThemeConfig(updated)
         if (saved) {
             syncOverlayPackagesSettings(updated.categoryThemes)
-            workerHandler.post { applyOverlays(packageName, oldPackages) }
+            workerHandler.post {
+                applyOverlays(
+                    packageName = packageName,
+                    oldPackages = oldPackages,
+                    categories = overlayCategories.toSet()
+                )
+            }
         }
         return saved
     }
 
     fun clearCategoryThemesForPackage(packageName: String): Boolean {
         val config = getThemeConfig()
+        val matchingCats = config.categoryThemes.filterValues { it == packageName }.keys
         val updated = buildUpdatedCategoryConfig(config, config.categoryThemes.filterValues { it != packageName })
         val saved = saveThemeConfig(updated)
         if (saved) {
             syncOverlayPackagesSettings(updated.categoryThemes)
             workerHandler.post {
-                applyOverlays(null, setOf(packageName))
+                applyOverlays(
+                    packageName = null,
+                    oldPackages = setOf(packageName),
+                    categories = matchingCats
+                )
             }
         }
         return saved
     }
 
-    fun getCategoryTheme(category: String): String? =
-        getThemeConfig().categoryThemes[normalizeOverlayCategory(category)]
+    fun getCategoryTheme(category: String): String? {
+        val overlayCategory = normalizeOverlayCategory(category)
+        val livePkg = getLiveEnabledOverlayForCategory(overlayCategory)
+        if (livePkg != null) return livePkg
+        return getThemeConfig().categoryThemes[overlayCategory]
+    }
 
-    fun getCategoryThemes(): Map<String, String> = getThemeConfig().categoryThemes.withAliases()
+    fun getCategoryThemes(): Map<String, String> {
+        val merged = getThemeConfig().categoryThemes.toMutableMap()
+        SYNCED_OVERLAY_CATEGORIES.forEach { cat ->
+            val livePkg = getLiveEnabledOverlayForCategory(cat)
+            if (livePkg != null) {
+                merged[cat] = livePkg
+            }
+        }
+        return merged.withAliases()
+    }
 
     private fun buildUpdatedCategoryConfig(config: ThemeEngineConfig, newCategoryThemes: Map<String, String>): ThemeEngineConfig {
         val uniquePackages = newCategoryThemes.values.toSet()
@@ -298,26 +331,109 @@ class ThemeEngineProxy(private val context: Context) {
         )
     }
 
-    private fun applyOverlays(packageName: String?, oldPackages: Set<String>) {
+    private fun canonicalOverlayPackage(packageName: String, overlayCategory: String): String {
+        if (!packageName.endsWith(".systemui")) return packageName
+        return try {
+            val om = context.getSystemService(OverlayManager::class.java) ?: return packageName
+            val basePkg = packageName.removeSuffix(".systemui")
+            val baseInfo = om.getOverlayInfo(basePkg, UserHandle.SYSTEM)
+            if (baseInfo != null && baseInfo.category == overlayCategory) basePkg else packageName
+        } catch (_: Exception) {
+            packageName
+        }
+    }
+
+    private fun resolveOverlayFamily(om: OverlayManager, packageName: String): List<String> {
+        val family = LinkedHashSet<String>()
+        val candidates = if (packageName.endsWith(".systemui")) {
+            listOf(packageName.removeSuffix(".systemui"), packageName)
+        } else {
+            listOf(packageName, "$packageName.systemui")
+        }
+        val mainCategory = runCatching {
+            om.getOverlayInfo(packageName, UserHandle.SYSTEM)?.category
+        }.getOrNull()
+        for (candidate in candidates) {
+            val info = runCatching { om.getOverlayInfo(candidate, UserHandle.SYSTEM) }.getOrNull()
+            if (info != null && (candidate == packageName || mainCategory == null || info.category == mainCategory)) {
+                family.add(candidate)
+            }
+        }
+        if (family.isEmpty()) family.add(packageName)
+        return family.toList()
+    }
+
+    private fun getLiveEnabledOverlayForCategory(overlayCategory: String): String? {
+        return try {
+            val om = context.getSystemService(OverlayManager::class.java) ?: return null
+            val targets = listOf("android", "com.android.systemui", "com.android.settings")
+            val enabled = targets.flatMap { target ->
+                om.getOverlayInfosForTarget(target, UserHandle.SYSTEM)
+            }.filter { it.category == overlayCategory && it.isEnabled }
+            if (enabled.isEmpty()) return null
+            // Prefer the base (non-.systemui) package if present in the enabled set
+            val nonSystemUi = enabled.firstOrNull { !it.packageName.endsWith(".systemui") }
+            val chosen = nonSystemUi ?: enabled.first()
+            canonicalOverlayPackage(chosen.packageName, overlayCategory)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed querying live overlay for $overlayCategory", e)
+            null
+        }
+    }
+
+    private fun applyOverlays(
+        packageName: String?,
+        oldPackages: Set<String>,
+        categories: Set<String> = emptySet()
+    ) {
         try {
             val om = context.getSystemService(OverlayManager::class.java) ?: return
+            val targetFamily = if (packageName != null) resolveOverlayFamily(om, packageName) else emptyList()
+            val targetFamilySet = targetFamily.toSet()
+
             for (oldPkg in oldPackages) {
-                try {
-                    om.setEnabled(oldPkg, false, UserHandle.SYSTEM)
-                    Log.d(TAG, "disabled overlay: $oldPkg")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to disable overlay: $oldPkg", e)
+                for (oldMember in resolveOverlayFamily(om, oldPkg)) {
+                    if (oldMember in targetFamilySet) continue
+                    try {
+                        om.setEnabled(oldMember, false, UserHandle.SYSTEM)
+                        Log.d(TAG, "disabled overlay: $oldMember")
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to disable overlay: $oldMember", e)
+                    }
                 }
             }
-            packageName ?: return
-            workerHandler.postDelayed({
-                try {
-                    om.setEnabledExclusiveInCategory(packageName, UserHandle.SYSTEM)
-                    Log.d(TAG, "enabled overlay: $packageName")
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to enable overlay: $packageName", e)
+
+            if (packageName == null) {
+                // Disable any remaining active overlays in the cleared categories across all targets
+                val targets = listOf("android", "com.android.systemui", "com.android.settings")
+                for (cat in categories) {
+                    for (target in targets) {
+                        val infos = runCatching {
+                            om.getOverlayInfosForTarget(target, UserHandle.SYSTEM)
+                        }.getOrDefault(emptyList())
+                        for (info in infos) {
+                            if (info.category == cat && info.isEnabled) {
+                                runCatching {
+                                    om.setEnabled(info.packageName, false, UserHandle.SYSTEM)
+                                    Log.d(TAG, "cleared category overlay: ${info.packageName}")
+                                }.onFailure {
+                                    Log.w(TAG, "Failed clearing overlay: ${info.packageName}", it)
+                                }
+                            }
+                        }
+                    }
                 }
-            }, 500)
+                return
+            }
+
+            for (member in targetFamily) {
+                try {
+                    om.setEnabledExclusiveInCategory(member, UserHandle.SYSTEM)
+                    Log.d(TAG, "enabled overlay: $member")
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to enable overlay: $member", e)
+                }
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to apply overlays for $packageName", e)
         }
@@ -388,12 +504,17 @@ class ThemeEngineProxy(private val context: Context) {
             val om = context.getSystemService(OverlayManager::class.java) ?: return emptyList()
             val overlayCategory = normalizeOverlayCategory(category)
             val targets = listOf("android", "com.android.systemui", "com.android.settings")
-            targets.flatMap { target ->
+            val all = targets.flatMap { target ->
                 om.getOverlayInfosForTarget(target, UserHandle.SYSTEM)
             }
                 .filter { it.category == overlayCategory || it.category == category }
                 .map { it.packageName }
                 .distinct()
+            val allSet = all.toSet()
+            // Hide companion .systemui overlays when their base android overlay is also present
+            all.filterNot { pkg ->
+                pkg.endsWith(".systemui") && pkg.removeSuffix(".systemui") in allSet
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to get available overlays", e)
             emptyList()
