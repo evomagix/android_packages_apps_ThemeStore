@@ -81,6 +81,9 @@ fun InstalledComponentsScreen(
             )
         }
     ) { paddingValues ->
+        val canonicalThemes = remember(categoryThemes) {
+            categoryThemes.filterKeys { it.startsWith("android.theme.customization.") }
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -105,10 +108,7 @@ fun InstalledComponentsScreen(
                     )
                 }
             }
-            
-            val canonicalThemes = remember(categoryThemes) {
-                categoryThemes.filterKeys { it.startsWith("android.theme.customization.") }
-            }
+
             if (canonicalThemes.isNotEmpty()) {
                 item {
                     SectionHeader(title = stringResource(R.string.icon_theme_components))
