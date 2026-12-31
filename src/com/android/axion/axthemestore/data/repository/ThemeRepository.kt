@@ -17,8 +17,10 @@
 package com.android.axion.axthemestore.data.repository
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.util.Log
+import java.util.Locale
 import com.android.axion.axthemestore.data.model.Theme
 import com.android.axion.axthemestore.data.model.ThemeCategory
 import com.android.axion.axthemestore.data.model.ThemeComponent
@@ -50,6 +52,53 @@ class ThemeRepository(private val context: Context) {
                 return THEMES_REPO_BASE + url.removePrefix(LEGACY_EVOX_REPO_BASE)
             }
             return url
+        }
+
+        fun normalizeUiCategory(rawCategory: String): String = when (rawCategory) {
+            "signal", "signal_icon", "android.theme.customization.signal_icon" -> "signal_icons"
+            "wifi", "wifi_icon", "android.theme.customization.wifi_icon" -> "wifi_icons"
+            "battery_style", "android.theme.customization.battery_style" -> "battery_style"
+            "charging_animation", "android.theme.customization.charging_animation" -> "charging_animation"
+            "back_gesture", "android.theme.customization.back_gesture" -> "back_gesture"
+            "icon_pack", "icon_pack.android", "icon_pack.systemui",
+            "android.theme.customization.icon_pack.android",
+            "android.theme.customization.icon_pack.systemui" -> "icon_packs"
+            else -> rawCategory
+        }
+
+        fun localizedCategoryName(categoryId: String, fallback: String): String {
+            val isEs = Locale.getDefault().language.equals("es", ignoreCase = true)
+            if (!isEs) return fallback
+            return when (categoryId) {
+                "signal_icons", "signal_icon" -> "Iconos de señal"
+                "wifi_icons", "wifi_icon" -> "Iconos de Wi-Fi"
+                "icon_packs" -> "Paquetes de iconos"
+                "battery_style" -> "Estilos de batería"
+                "charging_animation" -> "Animación de carga"
+                "back_gesture" -> "Gesto Atrás"
+                "local", "installed" -> "Instalados"
+                "icon_themes" -> "Temas de iconos"
+                else -> fallback
+            }
+        }
+
+        private fun normalizedStyleKey(name: String, packageName: String, category: String): String {
+            val cleaned = name.lowercase(Locale.ROOT)
+                .replace("signal", "")
+                .replace("wi-fi", "")
+                .replace("wifi", "")
+                .replace("battery", "")
+                .replace("style", "")
+                .replace("icons", "")
+                .replace("icon", "")
+                .replace("overlay", "")
+                .replace(Regex("[^a-z0-9]"), "")
+            if (cleaned.isNotEmpty()) return "$category:$cleaned"
+            val pkgTail = packageName.removeSuffix(".systemui")
+                .substringAfterLast('.')
+                .lowercase(Locale.ROOT)
+                .replace(Regex("[^a-z0-9]"), "")
+            return "$category:$pkgTail"
         }
 
         private val THEMEPICKER_CATEGORIES = setOf(
@@ -231,6 +280,10 @@ class ThemeRepository(private val context: Context) {
             }
         }
 
+        val rawIsUnified = json.optBoolean("isUnified", false)
+        val effectiveUnified = rawIsUnified && (
+            overlays.size > 1 || (overlays.firstOrNull()?.targets?.size ?: 0) > 1
+        )
         return Theme(
             id = json.optString("id"),
             name = json.optString("name"),
@@ -240,11 +293,11 @@ class ThemeRepository(private val context: Context) {
             versionCode = json.optInt("versionCode"),
             minSdk = json.optInt("minSdk", 31),
             previewImages = previews,
-            category = json.optString("category"),
+            category = normalizeUiCategory(json.optString("category")),
             pack = json.optString("pack").takeIf { it.isNotEmpty() },
             tags = tags,
             overlays = overlays,
-            isUnified = json.optBoolean("isUnified", false),
+            isUnified = effectiveUnified,
             supportsRegionSampling = json.optBoolean("supportsRegionSampling", false)
         )
     }
@@ -293,6 +346,50 @@ class ThemeRepository(private val context: Context) {
     fun isThemeInstalled(packageName: String): Boolean {
         return getInstalledVersionCode(packageName) != null
     }
+
+    fun isSystemPackage(packageName: String): Boolean {
+        return try {
+            val ai = context.packageManager.getApplicationInfo(packageName, 0)
+            (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Merges remote store themes with locally installed overlays while preventing
+     * duplicate entries (e.g. CustomOS preinstalled signal/wifi/battery RROs vs
+     * identical downloadable items from the remote catalog).
+     */
+    fun mergeAndDeduplicateThemes(storeThemes: List<Theme>, localThemes: List<Theme>): List<Theme> {
+        val localKeys = HashSet<String>()
+        val localPackages = HashSet<String>()
+        for (local in localThemes) {
+            val pkg = local.overlays.firstOrNull()?.packageName ?: ""
+            if (pkg.isNotEmpty()) localPackages.add(pkg)
+            localKeys.add(normalizedStyleKey(local.name, pkg, local.category))
+        }
+
+        val keptStore = storeThemes.filter { store ->
+            val pkg = store.overlays.firstOrNull()?.packageName ?: ""
+            if (pkg in localPackages) return@filter false
+            // If the user explicitly installed this remote package, always keep it
+            if (store.overlays.any { isThemeInstalled(it.packageName) }) return@filter true
+            val key = normalizedStyleKey(store.name, pkg, store.category)
+            key !in localKeys
+        }
+
+        val seenKeys = HashSet<String>()
+        val combined = ArrayList<Theme>(localThemes.size + keptStore.size)
+        for (theme in localThemes + keptStore) {
+            val pkg = theme.overlays.firstOrNull()?.packageName ?: ""
+            val key = "${theme.category}:${pkg.ifEmpty { theme.id }}"
+            if (seenKeys.add(key)) {
+                combined.add(theme)
+            }
+        }
+        return combined
+    }
     
     fun clearCache() {
         cachedResponse = null
@@ -334,21 +431,27 @@ class ThemeRepository(private val context: Context) {
 
                     val theme = if (isRroTheme) {
                         val componentId = overlayCategory!!.removePrefix("android.theme.customization.")
-                        val uiCategory = overlayCategory.removePrefix("android.theme.customization.")
+                        val uiCategory = normalizeUiCategory(componentId)
+                        val isSystem = ((appInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM) != 0
+                        val isEs = Locale.getDefault().language.equals("es", ignoreCase = true)
                         Theme(
                             id = "local_$packageName",
                             name = appLabel,
-                            description = "Locally installed theme overlay",
-                            author = "Third-party",
+                            description = if (isSystem) {
+                                if (isEs) "Preinstalado en CustomOS" else "Built into CustomOS"
+                            } else {
+                                if (isEs) "Tema instalado localmente" else "Locally installed theme overlay"
+                            },
+                            author = if (isSystem) "CustomOS" else if (isEs) "Local" else "Third-party",
                             version = packageInfo.versionName ?: "1.0",
                             versionCode = packageInfo.longVersionCode.toInt(),
                             minSdk = packageInfo.applicationInfo?.minSdkVersion ?: 31,
                             previewImages = emptyList(),
                             category = uiCategory,
-                            tags = listOf(uiCategory, "local"),
+                            tags = listOf(localizedCategoryName(uiCategory, uiCategory)),
                             overlays = listOf(
                                 ThemeOverlay(
-                                    componentId = componentId,
+                                    componentId = overlayCategory,
                                     packageName = packageName,
                                     targetPackage = packageInfo.overlayTarget ?: "",
                                     targets = listOf(overlayCategory),
@@ -357,7 +460,7 @@ class ThemeRepository(private val context: Context) {
                                     enabled = true
                                 )
                             ),
-                            isUnified = true
+                            isUnified = false
                         )
                     } else {
                         val targets = getThemeTargets(packageInfo.applicationInfo?.metaData)

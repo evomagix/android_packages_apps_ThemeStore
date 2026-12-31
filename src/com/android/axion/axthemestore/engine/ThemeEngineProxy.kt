@@ -18,8 +18,6 @@ package com.android.axion.axthemestore.engine
 
 import android.content.Context
 import android.content.om.OverlayManager
-import android.os.Handler
-import android.os.HandlerThread
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
@@ -29,11 +27,6 @@ class ThemeEngineProxy(private val context: Context) {
 
     companion object {
         private const val TAG = "ThemeEngineProxy"
-
-        private val workerThread: HandlerThread by lazy {
-            HandlerThread("ThemeEngineProxy-worker").apply { start() }
-        }
-        private val workerHandler: Handler by lazy { Handler(workerThread.looper) }
 
         const val SETTINGS_THEME_ENGINE_DATA = "theme_engine_data"
         private const val OVERLAY_CATEGORY_PREFIX = "android.theme.customization."
@@ -230,13 +223,11 @@ class ThemeEngineProxy(private val context: Context) {
         val saved = saveThemeConfig(updated)
         if (saved) {
             syncOverlayPackagesSettings(updated.categoryThemes)
-            workerHandler.post {
-                applyOverlays(
-                    packageName = canonicalPkg,
-                    oldPackages = setOfNotNull(oldPackage?.takeIf { it != canonicalPkg }),
-                    categories = setOf(overlayCategory)
-                )
-            }
+            applyOverlays(
+                packageName = canonicalPkg,
+                oldPackages = setOfNotNull(oldPackage?.takeIf { it != canonicalPkg }),
+                categories = setOf(overlayCategory)
+            )
         }
         return saved
     }
@@ -249,13 +240,11 @@ class ThemeEngineProxy(private val context: Context) {
         val saved = saveThemeConfig(updated)
         if (saved) {
             syncOverlayPackagesSettings(updated.categoryThemes)
-            workerHandler.post {
-                applyOverlays(
-                    packageName = null,
-                    oldPackages = setOfNotNull(oldPackage),
-                    categories = setOf(overlayCategory)
-                )
-            }
+            applyOverlays(
+                packageName = null,
+                oldPackages = setOfNotNull(oldPackage),
+                categories = setOf(overlayCategory)
+            )
         }
         return saved
     }
@@ -275,51 +264,59 @@ class ThemeEngineProxy(private val context: Context) {
         val saved = saveThemeConfig(updated)
         if (saved) {
             syncOverlayPackagesSettings(updated.categoryThemes)
-            workerHandler.post {
-                applyOverlays(
-                    packageName = packageName,
-                    oldPackages = oldPackages,
-                    categories = overlayCategories.toSet()
-                )
-            }
+            applyOverlays(
+                packageName = packageName,
+                oldPackages = oldPackages,
+                categories = overlayCategories.toSet()
+            )
         }
         return saved
     }
 
     fun clearCategoryThemesForPackage(packageName: String): Boolean {
         val config = getThemeConfig()
-        val matchingCats = config.categoryThemes.filterValues { it == packageName }.keys
+        val matchingCats = config.categoryThemes.filterValues { it == packageName }.keys.toMutableSet()
+        SYNCED_OVERLAY_CATEGORIES.forEach { cat ->
+            if (getLiveEnabledOverlayForCategory(cat) == packageName) {
+                matchingCats.add(cat)
+            }
+        }
         val updated = buildUpdatedCategoryConfig(config, config.categoryThemes.filterValues { it != packageName })
         val saved = saveThemeConfig(updated)
         if (saved) {
             syncOverlayPackagesSettings(updated.categoryThemes)
-            workerHandler.post {
-                applyOverlays(
-                    packageName = null,
-                    oldPackages = setOf(packageName),
-                    categories = matchingCats
-                )
-            }
+            applyOverlays(
+                packageName = null,
+                oldPackages = setOf(packageName),
+                categories = matchingCats
+            )
         }
         return saved
     }
 
     fun getCategoryTheme(category: String): String? {
         val overlayCategory = normalizeOverlayCategory(category)
-        val livePkg = getLiveEnabledOverlayForCategory(overlayCategory)
-        if (livePkg != null) return livePkg
+        if (overlayCategory in SYNCED_OVERLAY_CATEGORIES) {
+            return getLiveEnabledOverlayForCategory(overlayCategory)
+        }
         return getThemeConfig().categoryThemes[overlayCategory]
     }
 
-    fun getCategoryThemes(): Map<String, String> {
+    fun getCanonicalCategoryThemes(): Map<String, String> {
         val merged = getThemeConfig().categoryThemes.toMutableMap()
         SYNCED_OVERLAY_CATEGORIES.forEach { cat ->
             val livePkg = getLiveEnabledOverlayForCategory(cat)
             if (livePkg != null) {
                 merged[cat] = livePkg
+            } else {
+                merged.remove(cat)
             }
         }
-        return merged.withAliases()
+        return merged
+    }
+
+    fun getCategoryThemes(): Map<String, String> {
+        return getCanonicalCategoryThemes().withAliases()
     }
 
     private fun buildUpdatedCategoryConfig(config: ThemeEngineConfig, newCategoryThemes: Map<String, String>): ThemeEngineConfig {
@@ -403,26 +400,26 @@ class ThemeEngineProxy(private val context: Context) {
                 }
             }
 
-            if (packageName == null) {
-                // Disable any remaining active overlays in the cleared categories across all targets
-                val targets = listOf("android", "com.android.systemui", "com.android.settings")
-                for (cat in categories) {
-                    for (target in targets) {
-                        val infos = runCatching {
-                            om.getOverlayInfosForTarget(target, UserHandle.SYSTEM)
-                        }.getOrDefault(emptyList())
-                        for (info in infos) {
-                            if (info.category == cat && info.isEnabled) {
-                                runCatching {
-                                    om.setEnabled(info.packageName, false, UserHandle.SYSTEM)
-                                    Log.d(TAG, "cleared category overlay: ${info.packageName}")
-                                }.onFailure {
-                                    Log.w(TAG, "Failed clearing overlay: ${info.packageName}", it)
-                                }
+            val targets = listOf("android", "com.android.systemui", "com.android.settings")
+            for (cat in categories) {
+                for (target in targets) {
+                    val infos = runCatching {
+                        om.getOverlayInfosForTarget(target, UserHandle.SYSTEM)
+                    }.getOrDefault(emptyList())
+                    for (info in infos) {
+                        if (info.category == cat && info.isEnabled && info.packageName !in targetFamilySet) {
+                            runCatching {
+                                om.setEnabled(info.packageName, false, UserHandle.SYSTEM)
+                                Log.d(TAG, "cleared category overlay: ${info.packageName}")
+                            }.onFailure {
+                                Log.w(TAG, "Failed clearing overlay: ${info.packageName}", it)
                             }
                         }
                     }
                 }
+            }
+
+            if (packageName == null) {
                 return
             }
 

@@ -492,12 +492,9 @@ private fun DashboardContent(
         uiState.themes.groupBy { it.category }
             .mapValues { (_, list) -> list.sortedBy { it.name.lowercase() } }
     }
-    val installedThemes = remember(uiState.themes, themeStates) {
+    val activeThemes = remember(uiState.themes, themeStates) {
         uiState.themes.filter { theme ->
-            val s = themeStates[theme.id]
-            s is ThemeInstallState.Installed ||
-                    s is ThemeInstallState.InstalledInactive ||
-                    theme.isLocal
+            themeStates[theme.id] is ThemeInstallState.Installed
         }.sortedBy { it.name.lowercase() }
     }
     val featuredThemes = remember(uiState.themes) {
@@ -519,13 +516,13 @@ private fun DashboardContent(
                 onThemeClick = onThemeClick,
             )
         }
-        if (installedThemes.isNotEmpty()) {
+        if (activeThemes.isNotEmpty()) {
             ThemeSection(
-                title = stringResource(R.string.installed),
-                themes = installedThemes.take(SECTION_LIMIT),
+                title = stringResource(R.string.active),
+                themes = activeThemes.take(SECTION_LIMIT),
                 themeStates = themeStates,
                 onThemeClick = onThemeClick,
-                onSeeAll = if (installedThemes.size > SECTION_LIMIT) {
+                onSeeAll = if (activeThemes.size > SECTION_LIMIT) {
                     { onNavigateToCategory("installed") }
                 } else null,
             )
@@ -1026,8 +1023,8 @@ private fun ThemeListItem(
                 )
                 
                 val stateText = when (installState) {
-                    is ThemeInstallState.Installed -> "Active"
-                    is ThemeInstallState.InstalledInactive -> "Installed"
+                    is ThemeInstallState.Installed -> stringResource(R.string.active)
+                    is ThemeInstallState.InstalledInactive -> stringResource(R.string.installed)
                     else -> null
                 }
                 stateText?.let {
@@ -1163,9 +1160,23 @@ private fun getLocalPreviewResIds(context: android.content.Context, packageName:
         sPreviewMapLoaded = true
     }
     sPreviewIdsCache[packageName]?.let { return it }
-    val prefix = sPreviewMapCache[packageName] ?: run {
-        sPreviewIdsCache[packageName] = emptyList()
-        return emptyList()
+    val prefix = sPreviewMapCache[packageName] ?: when {
+        packageName.startsWith("org.custom.overlay.signal.") -> {
+            val shortName = packageName.removePrefix("org.custom.overlay.signal.")
+                .removeSuffix(".systemui")
+                .lowercase()
+            "preview_${shortName}signal"
+        }
+        packageName.startsWith("org.custom.overlay.wifi.") -> {
+            val shortName = packageName.removePrefix("org.custom.overlay.wifi.")
+                .removeSuffix(".systemui")
+                .lowercase()
+            "preview_${shortName}wifi"
+        }
+        else -> {
+            sPreviewIdsCache[packageName] = emptyList()
+            return emptyList()
+        }
     }
     val ids = (1..4).mapNotNull { i ->
         val id = context.resources.getIdentifier("${prefix}_$i", "drawable", context.packageName)

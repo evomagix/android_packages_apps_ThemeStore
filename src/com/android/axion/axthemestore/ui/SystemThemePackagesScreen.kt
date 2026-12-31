@@ -59,7 +59,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -89,6 +93,7 @@ fun SystemThemePackagesScreen(
     onCreateTheme: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isEs = remember { java.util.Locale.getDefault().language.equals("es", ignoreCase = true) }
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = remember(isEs) {
@@ -204,16 +209,24 @@ fun SystemThemePackagesScreen(
                         OverlayPackCard(
                             item = item,
                             onApply = {
-                                val proxy = viewModel.getThemeEngineProxy()
-                                proxy.setCategoryTheme(category, item.packageName)
-                                proxy.notifyThemeChanged()
-                                refreshPacks()
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        val proxy = viewModel.getThemeEngineProxy()
+                                        proxy.setCategoryTheme(category, item.packageName)
+                                        proxy.notifyThemeChanged()
+                                    }
+                                    refreshPacks()
+                                }
                             },
                             onDisable = {
-                                val proxy = viewModel.getThemeEngineProxy()
-                                proxy.clearCategoryTheme(category)
-                                proxy.notifyThemeChanged()
-                                refreshPacks()
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        val proxy = viewModel.getThemeEngineProxy()
+                                        proxy.clearCategoryTheme(category)
+                                        proxy.notifyThemeChanged()
+                                    }
+                                    refreshPacks()
+                                }
                             }
                         )
                     }

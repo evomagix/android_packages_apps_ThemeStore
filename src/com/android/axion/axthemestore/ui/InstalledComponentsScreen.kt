@@ -106,12 +106,15 @@ fun InstalledComponentsScreen(
                 }
             }
             
-            if (categoryThemes.isNotEmpty()) {
+            val canonicalThemes = remember(categoryThemes) {
+                categoryThemes.filterKeys { it.startsWith("android.theme.customization.") }
+            }
+            if (canonicalThemes.isNotEmpty()) {
                 item {
                     SectionHeader(title = stringResource(R.string.icon_theme_components))
                 }
                 
-                items(categoryThemes.entries.toList()) { (category, packageName) ->
+                items(canonicalThemes.entries.toList()) { (category, packageName) ->
                     ComponentCard(
                         componentName = getCategoryDisplayName(category),
                         packageOrId = packageName,
@@ -243,27 +246,28 @@ private fun ComponentCard(
 }
 
 private fun getCategoryDisplayName(categoryId: String): String {
+    val isEs = java.util.Locale.getDefault().language.equals("es", ignoreCase = true)
     return when (categoryId) {
-        "android" -> "Android Framework"
-        "systemui" -> "System UI"
-        "wifi" -> "WiFi Icons"
-        "signal" -> "Signal Icons"
-        "back_gesture" -> "Back Gesture"
-        "charging_animation" -> "Charging Animation"
-        "battery_style" -> "Battery Style"
-        else -> categoryId.replace('_', ' ').replaceFirstChar { it.uppercase() }
+        "android", "android.theme.customization.icon_pack.android" -> if (isEs) "Iconos del sistema" else "Android Framework"
+        "systemui", "android.theme.customization.icon_pack.systemui" -> if (isEs) "Interfaz del sistema" else "System UI"
+        "wifi", "android.theme.customization.wifi_icon" -> if (isEs) "Iconos de Wi-Fi" else "WiFi Icons"
+        "signal", "android.theme.customization.signal_icon" -> if (isEs) "Iconos de señal" else "Signal Icons"
+        "back_gesture", "android.theme.customization.back_gesture" -> if (isEs) "Gesto Atrás" else "Back Gesture"
+        "charging_animation", "android.theme.customization.charging_animation" -> if (isEs) "Animación de carga" else "Charging Animation"
+        "battery_style", "android.theme.customization.battery_style" -> if (isEs) "Estilo de batería" else "Battery Style"
+        else -> categoryId.removePrefix("android.theme.customization.").replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 }
 
 private fun getCategoryIcon(categoryId: String): ImageVector {
     return when (categoryId) {
-        "wifi" -> Icons.Default.Wifi
-        "signal" -> Icons.Default.SignalCellularAlt
-        "systemui" -> Icons.Default.SettingsApplications
-        "android" -> Icons.Default.Android
-        "back_gesture" -> Icons.Default.SwipeLeft
-        "charging_animation" -> Icons.Default.Bolt
-        "battery_style" -> Icons.Default.BatteryFull
+        "wifi", "android.theme.customization.wifi_icon" -> Icons.Default.Wifi
+        "signal", "android.theme.customization.signal_icon" -> Icons.Default.SignalCellularAlt
+        "systemui", "android.theme.customization.icon_pack.systemui" -> Icons.Default.SettingsApplications
+        "android", "android.theme.customization.icon_pack.android" -> Icons.Default.Android
+        "back_gesture", "android.theme.customization.back_gesture" -> Icons.Default.SwipeLeft
+        "charging_animation", "android.theme.customization.charging_animation" -> Icons.Default.Bolt
+        "battery_style", "android.theme.customization.battery_style" -> Icons.Default.BatteryFull
         else -> Icons.Default.Category
     }
 }

@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Temas</string>
+    <string name="see_all">Ver todo</string>
+
+    <string name="system_themes_title">Temas del sistema</string>
+    <string name="system_icons_title">Iconos del sistema</string>
+    <string name="no_theme_packages">No hay paquetes de temas instalados</string>
+    <string name="no_theme_packages_desc">Instala paquetes de temas para personalizar los iconos e interfaz del sistema</string>
+    <string name="theme_applied">Aplicado</string>
+    <string name="theme_not_applied">No aplicado</string>
+    <string name="create_theme">Crear tema</string>
+    <string name="theme_creator_title">Creador de temas</string>
+    <string name="theme_name">Nombre del tema</string>
+    <string name="theme_name_hint">Dale un nombre a tu tema para identificarlo después</string>
+    <string name="section_wifi_icons">Iconos de Wi-Fi</string>
+    <string name="section_signal_icons">Iconos de señal móvil</string>
+    <string name="wifi_icons_desc">Reemplaza los 5 indicadores de señal Wi-Fi en la barra de estado</string>
+    <string name="signal_icons_desc">Reemplaza los 5 indicadores de señal móvil en la barra de estado</string>
+    <string name="current_icons_label">ACTUALES</string>
+    <string name="your_icons_label">TUS REEMPLAZOS</string>
+    <string name="import_drawable">Importar</string>
+    <string name="save_and_apply">Guardar y aplicar</string>
+    <string name="save_and_apply_count">Guardar y aplicar (%d iconos)</string>
+    <string name="creator_guide_title">Cómo crear un tema de iconos del sistema</string>
+    <string name="creator_guide_body">Reemplaza los iconos de la barra de estado por los tuyos. Importa imágenes PNG o vectoriales (recomendado 24\u00d724dp, fondo transparente, relleno blanco). El sistema los tintará según tu tema. No necesitas reemplazar todos los iconos; solo se sustituirán los que importes.</string>
+    <string name="advanced_overrides">Avanzado: reemplazar cualquier recurso</string>
+    <string name="advanced_overrides_desc">Busca y reemplaza cualquier recurso gráfico del sistema por su nombre</string>
+    <string name="search_resource_name">Nombre del recurso</string>
+    <string name="search_resource_hint">ej. ic_bluetooth, stat_sys_data, ic_qs_</string>
+    <string name="search_results_count">%d recursos encontrados</string>
+
+    <string name="featured">Destacados</string>
+    <string name="installed">Instalados</string>
+    <string name="themes">Temas</string>
+    <string name="search_themes">Buscar temas</string>
+    <string name="recent_searches">Búsquedas recientes</string>
+    <string name="no_recent_searches">Sin búsquedas recientes</string>
+    <string name="clear_all">Borrar todo</string>
+    <string name="no_results_found">No se encontraron resultados</string>
+
+    <string name="loading_themes">Cargando temas\u2026</string>
+    <string name="failed_to_load_themes">Error al cargar los temas</string>
+    <string name="no_themes_found">No se encontraron temas</string>
+    <string name="no_themes_available">No hay temas disponibles</string>
+    <string name="try_different_search">Prueba con otro término de búsqueda</string>
+    <string name="check_back_later">Vuelve a comprobarlo más tarde</string>
+    <string name="retry">Reintentar</string>
+
+    <string name="installed_components">Componentes instalados</string>
+    <string name="active_theme_components">Componentes activos</string>
+    <string name="active_theme_components_desc">Consulta todos los componentes aplicados actualmente en el sistema</string>
+    <string name="ui_style">Estilo de interfaz</string>
+    <string name="icon_theme_components">Componentes de iconos</string>
+    <string name="no_icon_themes_installed">No hay temas de iconos activos</string>
+    <string name="browse_for_icon_themes">Explora la tienda de temas para instalar paquetes de iconos</string>
+    <string name="active">Activo</string>
+
+    <string name="app_icon_packs">Paquetes de iconos de apps</string>
+    <string name="themed_icons">Iconos temáticos</string>
+    <string name="themed_icons_desc">Iconos monocromos que se adaptan a los colores de tu fondo de pantalla</string>
+    <string name="icon_style">Estilo de iconos</string>
+    <string name="axicons">AxIcons</string>
+    <string name="neutral">Neutro</string>
+    <string name="aosp">AOSP</string>
+    <string name="accent">Acento</string>
+    <string name="default_system_icon_pack">Paquete de iconos predeterminado</string>
+
+    <string name="download">Descargar</string>
+    <string name="install">Instalar</string>
+    <string name="apply">Aplicar</string>
+    <string name="apply_changes">Aplicar cambios</string>
+    <string name="disable">Desactivar</string>
+    <string name="uninstall">Desinstalar</string>
+    <string name="resume_installation">Reanudar instalación</string>
+    <string name="downloading">Descargando %s\u2026</string>
+    <string name="installing">Instalando\u2026</string>
+    <string name="update_to">Actualizar a v%s</string>
+    <string name="pending_changes">Cambios pendientes</string>
+    <string name="components">Componentes</string>
+    <string name="tags">Etiquetas</string>
+    <string name="error_prefix">Error: %s</string>
+    <string name="components_installed">%1$d de %2$d componentes instalados</string>
+
+    <string name="back">Atrás</string>
+    <string name="search">Buscar</string>
+    <string name="refresh">Actualizar</string>
+    <string name="remove">Eliminar</string>
+    <string name="clear">Limpiar</string>
+
+    <string name="default_ui_style">Predeterminado (CustomOS)</string>
+</resources>

@@ -110,6 +110,7 @@ fun ThemeDetailScreen(
                         theme = theme,
                         installState = installState,
                         hasPendingChanges = hasPendingChanges,
+                        canUninstall = !viewModel.isSystemTheme(theme),
                         onDownloadClick = { viewModel.downloadTheme(theme) },
                         onInstallClick = { viewModel.installTheme(theme) },
                         onApplyClick = { viewModel.applyTheme(theme) },
@@ -149,8 +150,9 @@ fun ThemeDetailScreen(
                 
                 Spacer(modifier = Modifier.height(4.dp))
                 
+                val isEs = remember { java.util.Locale.getDefault().language.equals("es", ignoreCase = true) }
                 Text(
-                    text = "by ${theme.author}",
+                    text = if (isEs) "por ${theme.author}" else "by ${theme.author}",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -311,7 +313,7 @@ private fun ComponentOverlayItem(overlay: ThemeOverlay) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = overlay.componentId.replaceFirstChar { it.uppercase() },
+                text = getComponentDisplayName(overlay.componentId),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium
             )
@@ -375,28 +377,36 @@ private fun UnifiedComponentItem(
 }
 
 private fun getComponentDisplayName(componentId: String): String {
+    val isEs = java.util.Locale.getDefault().language.equals("es", ignoreCase = true)
     return when (componentId) {
-        "statusbar_wifi", "wifi" -> "WiFi Icons"
-        "statusbar_signal", "signal" -> "Signal Icons"
-        "android" -> "Android Framework"
-        "systemui", "systemui_icons" -> "System UI"
-        "ui_qs" -> "QuickSettings Style"
-        "ui_volume" -> "Volume Panel Style"
-        "ui_style" -> "UI Style"
-        else -> componentId.replaceFirstChar { it.uppercase() }
+        "statusbar_wifi", "wifi", "android.theme.customization.wifi_icon" -> if (isEs) "Iconos de Wi-Fi" else "WiFi Icons"
+        "statusbar_signal", "signal", "android.theme.customization.signal_icon" -> if (isEs) "Iconos de señal" else "Signal Icons"
+        "android", "android.theme.customization.icon_pack.android" -> if (isEs) "Sistema Android" else "Android Framework"
+        "systemui", "systemui_icons", "android.theme.customization.icon_pack.systemui" -> if (isEs) "Interfaz del sistema" else "System UI"
+        "battery_style", "android.theme.customization.battery_style" -> if (isEs) "Estilo de batería" else "Battery Style"
+        "charging_animation", "android.theme.customization.charging_animation" -> if (isEs) "Animación de carga" else "Charging Animation"
+        "back_gesture", "android.theme.customization.back_gesture" -> if (isEs) "Gesto Atrás" else "Back Gesture"
+        "ui_qs" -> if (isEs) "Estilo de Ajustes rápidos" else "QuickSettings Style"
+        "ui_volume" -> if (isEs) "Estilo del panel de volumen" else "Volume Panel Style"
+        "ui_style" -> if (isEs) "Estilo de interfaz" else "UI Style"
+        else -> componentId.removePrefix("android.theme.customization.").replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 }
 
 private fun getComponentDescription(componentId: String): String {
+    val isEs = java.util.Locale.getDefault().language.equals("es", ignoreCase = true)
     return when (componentId) {
-        "statusbar_wifi", "wifi" -> "WiFi signal indicators in status bar"
-        "statusbar_signal", "signal" -> "Mobile network indicators in status bar"
-        "android" -> "Core Android framework icons"
-        "systemui", "systemui_icons" -> "Status bar and quick settings icons"
-        "ui_qs" -> "QuickSettings tiles and brightness slider style"
-        "ui_volume" -> "Volume panel appearance"
-        "ui_style" -> "Overall UI appearance"
-        else -> "Theme component"
+        "statusbar_wifi", "wifi", "android.theme.customization.wifi_icon" -> if (isEs) "Indicadores de señal Wi-Fi en la barra de estado" else "WiFi signal indicators in status bar"
+        "statusbar_signal", "signal", "android.theme.customization.signal_icon" -> if (isEs) "Indicadores de señal móvil en la barra de estado" else "Mobile network indicators in status bar"
+        "android", "android.theme.customization.icon_pack.android" -> if (isEs) "Iconos principales del sistema Android" else "Core Android framework icons"
+        "systemui", "systemui_icons", "android.theme.customization.icon_pack.systemui" -> if (isEs) "Iconos de barra de estado y ajustes rápidos" else "Status bar and quick settings icons"
+        "battery_style", "android.theme.customization.battery_style" -> if (isEs) "Icono de batería en la barra de estado" else "Status bar battery icon style"
+        "charging_animation", "android.theme.customization.charging_animation" -> if (isEs) "Animación al conectar el cargador" else "Lockscreen charging animation"
+        "back_gesture", "android.theme.customization.back_gesture" -> if (isEs) "Indicador visual del gesto Atrás" else "Back gesture indicator style"
+        "ui_qs" -> if (isEs) "Estilo de mosaicos y brillo en Ajustes rápidos" else "QuickSettings tiles and brightness slider style"
+        "ui_volume" -> if (isEs) "Apariencia del panel de volumen" else "Volume panel appearance"
+        "ui_style" -> if (isEs) "Apariencia general de la interfaz" else "Overall UI appearance"
+        else -> if (isEs) "Componente del tema" else "Theme component"
     }
 }
 
@@ -465,6 +475,7 @@ private fun InstallSection(
     theme: Theme,
     installState: ThemeInstallState,
     hasPendingChanges: Boolean,
+    canUninstall: Boolean,
     onDownloadClick: () -> Unit,
     onInstallClick: () -> Unit,
     onApplyClick: () -> Unit,
@@ -562,13 +573,7 @@ private fun InstallSection(
             }
             
             is ThemeInstallState.InstalledInactive -> {
-                val hasUpdate = theme.hasUpdate(installState.installedVersionCode)
-                
-                val hasSelection = if (theme.isUnified) {
-                    hasPendingChanges
-                } else {
-                    true 
-                }
+                val hasUpdate = !theme.isLocal && theme.hasUpdate(installState.installedVersionCode)
 
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (hasUpdate) {
@@ -593,26 +598,28 @@ private fun InstallSection(
                         Button(
                             onClick = onApplyClick,
                             modifier = Modifier.weight(1f),
-                            enabled = hasSelection
+                            enabled = true
                         ) {
                             Text(stringResource(R.string.apply))
                         }
 
-                        OutlinedButton(
-                            onClick = onUninstallClick,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error
-                            )
-                        ) {
-                            Text(stringResource(R.string.uninstall))
+                        if (canUninstall) {
+                            OutlinedButton(
+                                onClick = onUninstallClick,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                )
+                            ) {
+                                Text(stringResource(R.string.uninstall))
+                            }
                         }
                     }
                 }
             }
             
             is ThemeInstallState.Installed -> {
-                val hasUpdate = theme.hasUpdate(installState.installedVersionCode)
+                val hasUpdate = !theme.isLocal && theme.hasUpdate(installState.installedVersionCode)
                 
                 if (hasUpdate) {
                     Button(
@@ -671,14 +678,16 @@ private fun InstallSection(
                                 Text(stringResource(R.string.disable))
                             }
                             
-                            OutlinedButton(
-                                onClick = onUninstallClick,
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error
-                                )
-                            ) {
-                                Text(stringResource(R.string.uninstall))
+                            if (canUninstall) {
+                                OutlinedButton(
+                                    onClick = onUninstallClick,
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    )
+                                ) {
+                                    Text(stringResource(R.string.uninstall))
+                                }
                             }
                         }
                     }
@@ -798,7 +807,21 @@ private fun DetailPreviewBox(theme: Theme) {
         map
     }
 
-    val prefix = previewMap[packageName] ?: ""
+    val prefix = previewMap[packageName] ?: when {
+        packageName.startsWith("org.custom.overlay.signal.") -> {
+            val shortName = packageName.removePrefix("org.custom.overlay.signal.")
+                .removeSuffix(".systemui")
+                .lowercase()
+            "preview_${shortName}signal"
+        }
+        packageName.startsWith("org.custom.overlay.wifi.") -> {
+            val shortName = packageName.removePrefix("org.custom.overlay.wifi.")
+                .removeSuffix(".systemui")
+                .lowercase()
+            "preview_${shortName}wifi"
+        }
+        else -> ""
+    }
     val resIds = if (prefix.isNotEmpty()) {
         (1..4).mapNotNull { i ->
             val id = context.resources.getIdentifier("${prefix}_$i", "drawable", context.packageName)
