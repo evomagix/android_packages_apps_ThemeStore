@@ -18,9 +18,14 @@
 
 package com.android.axion.axthemestore.ui
 
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +40,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -44,6 +50,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +85,29 @@ import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
 private const val CATEGORY_SIGNAL = "android.theme.customization.signal_icon"
 private const val CATEGORY_WIFI = "android.theme.customization.wifi_icon"
 private const val CATEGORY_BATTERY = "android.theme.customization.battery_style"
+private const val KEY_BATTERY_STYLE = "status_bar_battery_style"
+private const val KEY_BATTERY_PERCENT = "status_bar_show_battery_percent"
+
+private fun getLineageSystemInt(context: Context, key: String, defaultValue: Int): Int {
+    return try {
+        val uri = Uri.parse("content://lineagesettings/system")
+        val result = context.contentResolver.call(uri, "GET_system", key, null)
+        result?.getString("value")?.toIntOrNull() ?: defaultValue
+    } catch (_: Throwable) {
+        defaultValue
+    }
+}
+
+private fun putLineageSystemInt(context: Context, key: String, value: Int) {
+    try {
+        val uri = Uri.parse("content://lineagesettings/system")
+        val args = Bundle().apply {
+            putString(Settings.NameValueTable.VALUE, value.toString())
+        }
+        context.contentResolver.call(uri, "PUT_system", key, args)
+    } catch (_: Throwable) {
+    }
+}
 
 data class OverlayPackItem(
     val packageName: String,
@@ -103,6 +133,12 @@ fun SystemThemePackagesScreen(
     var signalPacks by remember { mutableStateOf<List<OverlayPackItem>>(emptyList()) }
     var wifiPacks by remember { mutableStateOf<List<OverlayPackItem>>(emptyList()) }
     var batteryPacks by remember { mutableStateOf<List<OverlayPackItem>>(emptyList()) }
+    var nativeBatteryStyle by remember {
+        mutableIntStateOf(getLineageSystemInt(context, KEY_BATTERY_STYLE, 0))
+    }
+    var batteryPercentMode by remember {
+        mutableIntStateOf(getLineageSystemInt(context, KEY_BATTERY_PERCENT, 0))
+    }
 
     val previewMap = remember {
         val map = mutableMapOf<String, String>()
@@ -198,13 +234,46 @@ fun SystemThemePackagesScreen(
                 else -> CATEGORY_BATTERY
             }
 
-            if (packs.isEmpty()) {
+            if (packs.isEmpty() && selectedTab != 2) {
                 EmptyState()
             } else {
+                val hasActiveBatteryOverlay = batteryPacks.any { it.isActive }
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (selectedTab == 2) {
+                        item(key = "native_battery_controls") {
+                            NativeBatteryControlsCard(
+                                isEs = isEs,
+                                nativeStyle = nativeBatteryStyle,
+                                hasOverlayActive = hasActiveBatteryOverlay,
+                                percentMode = batteryPercentMode,
+                                onSelectNativeStyle = { style ->
+                                    nativeBatteryStyle = style
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            putLineageSystemInt(context, KEY_BATTERY_STYLE, style)
+                                            val proxy = viewModel.getThemeEngineProxy()
+                                            if (proxy.getCategoryTheme(CATEGORY_BATTERY) != null) {
+                                                proxy.clearCategoryTheme(CATEGORY_BATTERY)
+                                                proxy.notifyThemeChanged()
+                                            }
+                                        }
+                                        refreshPacks()
+                                    }
+                                },
+                                onSelectPercentMode = { mode ->
+                                    batteryPercentMode = mode
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            putLineageSystemInt(context, KEY_BATTERY_PERCENT, mode)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
                     items(packs, key = { it.packageName }) { item ->
                         OverlayPackCard(
                             item = item,
@@ -230,6 +299,105 @@ fun SystemThemePackagesScreen(
                             }
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NativeBatteryControlsCard(
+    isEs: Boolean,
+    nativeStyle: Int,
+    hasOverlayActive: Boolean,
+    percentMode: Int,
+    onSelectNativeStyle: (Int) -> Unit,
+    onSelectPercentMode: (Int) -> Unit,
+) {
+    val styleOptions = remember(isEs) {
+        if (isEs) {
+            listOf(
+                0 to "Por defecto",
+                1 to "Circular",
+                3 to "Circular punteado",
+                2 to "Solo texto",
+            )
+        } else {
+            listOf(
+                0 to "Default",
+                1 to "Circle",
+                3 to "Dotted circle",
+                2 to "Text only",
+            )
+        }
+    }
+    val percentOptions = remember(isEs) {
+        if (isEs) {
+            listOf(
+                0 to "Oculto",
+                1 to "Dentro del icono",
+                2 to "Al lado",
+            )
+        } else {
+            listOf(
+                0 to "Hidden",
+                1 to "Inside icon",
+                2 to "Next to icon",
+            )
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = if (isEs) "Estilos nativos de batería" else "Native battery styles",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                styleOptions.forEach { (value, label) ->
+                    FilterChip(
+                        selected = !hasOverlayActive && nativeStyle == value,
+                        onClick = { onSelectNativeStyle(value) },
+                        label = { Text(label) },
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = if (isEs) "Porcentaje de batería" else "Battery percentage",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                percentOptions.forEach { (value, label) ->
+                    FilterChip(
+                        selected = percentMode == value,
+                        onClick = { onSelectPercentMode(value) },
+                        label = { Text(label) },
+                    )
                 }
             }
         }
